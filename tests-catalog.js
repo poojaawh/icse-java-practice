@@ -4,6 +4,11 @@
 // =========================================================================
 const AVAILABLE_TESTS = [
   {
+    id: "icse_2024_t24_861",
+    label: "ICSE 2024 Computer Applications (T24 861 — Full Paper)",
+    file: "questions_icse_2024.js"
+  },
+  {
     id: "apcsa_frqs",
     label: "AP CSA — ArrayList & Object Pairing FRQs (10 Questions)",
     file: "questions_apcsa_frqs.js"
