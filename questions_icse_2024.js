@@ -76,7 +76,7 @@ window.QUESTIONS = [
     marks: 1,
     title: "Question 1 (vi) — Escape Sequences",
     body: `<p>Which of the following is an escape sequence character in Java?</p>`,
-    options: ["/n", "\t", "/t", "//n"],
+    options: ["/n", "\\t", "/t", "//n"],
     correctAnswer: "B"
   },
   {
@@ -241,8 +241,7 @@ System.out.println(color[2].length());</div>
 ───────────
  √(a² + b²)</div>
     `,
-    starterCode: "// Write the Java expression below:
-"
+    starterCode: "// Write the Java expression below:\n"
   },
   {
     id: "q2_ii",
@@ -254,8 +253,7 @@ System.out.println(color[2].length());</div>
       <p>Evaluate the expression when <code class="inline-code">x</code> is <code class="inline-code">4</code>:</p>
       <div class="prompt-snippet">x += x++ * ++x % 2;</div>
     `,
-    starterCode: "// Show step-by-step evaluation and final value of x:
-"
+    starterCode: "// Show step-by-step evaluation and final value of x:\n"
   },
   {
     id: "q2_iii",
@@ -273,8 +271,7 @@ do
 } while (x<=20);
 System.out.println(x * y);</div>
     `,
-    starterCode: "// Rewrite using a for loop:
-"
+    starterCode: "// Rewrite using a for loop:\n"
   },
   {
     id: "q2_iv",
@@ -288,10 +285,7 @@ System.out.println(x * y);</div>
     System.out.println(x);
 System.out.println(x*2);</div>
     `,
-    starterCode: "// Output:
-
-// Number of times loop is executed:
-"
+    starterCode: "// Output:\n\n// Number of times loop is executed:\n"
   },
   {
     id: "q2_v",
@@ -306,8 +300,7 @@ double d1 = Double.parseDouble(s1);
 double d2 = Double.parseDouble(s2);
 int x = (int)(d1+d2);</div>
     `,
-    starterCode: "// Value of x:
-"
+    starterCode: "// Value of x:\n"
   },
   {
     id: "q2_vi",
@@ -321,10 +314,7 @@ int x = (int)(d1+d2);</div>
       <p>(a) What is the order of the array?</p>
       <p>(b) What is the value of <code class="inline-code">x[0][0] + x[2][2]</code>?</p>
     `,
-    starterCode: "// (a) Order of the array:
-
-// (b) Value of x[0][0] + x[2][2]:
-"
+    starterCode: "// (a) Order of the array:\n\n// (b) Value of x[0][0] + x[2][2]:\n"
   },
   {
     id: "q2_vii",
@@ -333,10 +323,7 @@ int x = (int)(d1+d2);</div>
     fileName: "Question2_vii.txt",
     title: "Question 2 (vii) — Boxing vs. Unboxing [2 Marks]",
     body: `<p>Differentiate between <strong>boxing</strong> and <strong>unboxing</strong>.</p>`,
-    starterCode: "// Boxing:
-
-// Unboxing:
-"
+    starterCode: "// Boxing:\n\n// Unboxing:\n"
   },
   {
     id: "q2_viii",
@@ -354,12 +341,7 @@ int x = (int)(d1+d2);</div>
     System.out.println(x);
 }</div>
     `,
-    starterCode: "// Statement with error:
-
-// Corrected statement:
-
-// Output:
-"
+    starterCode: "// Statement with error:\n\n// Corrected statement:\n\n// Output:\n"
   },
   {
     id: "q2_ix",
@@ -395,10 +377,7 @@ int x = (int)(d1+d2);</div>
       <p>(a) What concept of OOPs is depicted in the above program with two constructors?</p>
       <p>(b) What is the output of the method <code class="inline-code">main()</code>?</p>
     `,
-    starterCode: "// (a) OOPs Concept:
-
-// (b) Output of main():
-"
+    starterCode: "// (a) OOPs Concept:\n\n// (b) Output of main():\n"
   },
   {
     id: "q2_x",
@@ -411,10 +390,7 @@ int x = (int)(d1+d2);</div>
       <p>(a) To which package do the <code class="inline-code">Character</code> and <code class="inline-code">Boolean</code> classes belong?</p>
       <p>(b) Write the statement to access the <code class="inline-code">Scanner</code> class in the program.</p>
     `,
-    starterCode: "// (a) Package name:
-
-// (b) Statement to access Scanner class:
-"
+    starterCode: "// (a) Package name:\n\n// (b) Statement to access Scanner class:\n"
   },
 
   // =========================================================================
