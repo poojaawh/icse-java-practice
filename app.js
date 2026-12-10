@@ -1,37 +1,108 @@
-// =========================================================================
-// APP ENGINE (Offline Editor + Optional Google Sheet Auto-Submission)
-// =========================================================================
+let EXAM_CONFIG = {};
+let QUESTIONS = [];
+let currentTestFile = "";
 let currentIdx = 0;
 let answers = {};
 let flagged = {};
-let secondsLeft = EXAM_CONFIG.durationMinutes * 60;
+let secondsLeft = 45 * 60;
+let timerInterval = null;
 let timerVisible = true;
-
-const KEY_ANSWERS = `${EXAM_CONFIG.storageKeyPrefix}_answers`;
-const KEY_FLAGGED = `${EXAM_CONFIG.storageKeyPrefix}_flagged`;
-const KEY_STUDENT = `${EXAM_CONFIG.storageKeyPrefix}_student`;
+let pendingResumeData = null;
 
 const editor = document.getElementById("codeEditor");
 const lineNumbers = document.getElementById("lineNumbers");
 
-function init() {
-  document.getElementById("headerBadge").textContent = EXAM_CONFIG.badgeText;
-  document.getElementById("headerTitle").textContent = EXAM_CONFIG.title;
-  document.title = EXAM_CONFIG.title;
+function initApp() {
+  const selector = document.getElementById("testSelector");
+  selector.innerHTML = "";
+
+  AVAILABLE_TESTS.forEach((test) => {
+    const opt = document.createElement("option");
+    opt.value = test.file;
+    opt.textContent = test.label;
+    selector.appendChild(opt);
+  });
+
+  const urlParams = new URLSearchParams(window.location.search);
+  const requestedTest = urlParams.get("test");
+  const initialFile = AVAILABLE_TESTS.some(t => t.file === requestedTest)
+    ? requestedTest
+    : AVAILABLE_TESTS[0].file;
+
+  selector.value = initialFile;
+  switchTestSet(initialFile);
+}
+
+function switchTestSet(scriptFile) {
+  currentTestFile = scriptFile;
+
+  const oldScript = document.getElementById("dynamicQuestionScript");
+  if (oldScript) oldScript.remove();
+
+  window.EXAM_CONFIG = undefined;
+  window.QUESTIONS = undefined;
+
+  const script = document.createElement("script");
+  script.id = "dynamicQuestionScript";
+  script.src = scriptFile;
+  script.onload = () => {
+    EXAM_CONFIG = window.EXAM_CONFIG;
+    QUESTIONS = window.QUESTIONS;
+    setupLoadedExam();
+  };
+  script.onerror = () => {
+    document.getElementById("questionContent").innerHTML =
+      `<h2 style="color:#b91c1c;">Could not load ${scriptFile}</h2>
+       <p>Make sure <strong>${scriptFile}</strong> is uploaded in the exact same folder as <code>index.html</code>.</p>`;
+  };
+  document.body.appendChild(script);
+}
+
+function setupLoadedExam() {
+  document.getElementById("examBadge").textContent = EXAM_CONFIG.badgeText || "JAVA PRACTICE";
+  document.title = EXAM_CONFIG.title || "Java Assessment";
+
+  answers = {};
+  flagged = {};
+  currentIdx = 0;
+  secondsLeft = (EXAM_CONFIG.durationMinutes || 45) * 60;
+
+  if (pendingResumeData) {
+    answers = pendingResumeData.answers || {};
+    flagged = pendingResumeData.flagged || {};
+    if (typeof pendingResumeData.secondsLeft === "number") {
+      secondsLeft = pendingResumeData.secondsLeft;
+    }
+    if (pendingResumeData.studentName) {
+      document.getElementById("studentName").value = pendingResumeData.studentName;
+    }
+    currentIdx = pendingResumeData.currentIdx || 0;
+    pendingResumeData = null;
+    saveState();
+  } else {
+    loadState();
+  }
 
   updateTimerDisplay();
-  loadState();
+  if (timerInterval) clearInterval(timerInterval);
+  timerInterval = setInterval(() => {
+    if (secondsLeft > 0) {
+      secondsLeft--;
+      updateTimerDisplay();
+      if (secondsLeft % 10 === 0) saveState(true);
+    }
+  }, 1000);
+
   renderPills();
-  loadQuestion(0);
-  startTimer();
+  loadQuestion(currentIdx < QUESTIONS.length ? currentIdx : 0);
 }
 
 function loadQuestion(index) {
   currentIdx = index;
   const q = QUESTIONS[index];
 
-  const marksText = q.marks ? ` (${q.marks} Mark${q.marks > 1 ? "s" : ""})` : "";
-  document.getElementById("qLabel").textContent = `Question ${index + 1} of ${QUESTIONS.length}${marksText}`;
+  document.getElementById("qLabel").textContent = `Question ${index + 1} of ${QUESTIONS.length}`;
+  document.getElementById("qMarksBadge").textContent = q.marks ? `${q.marks} Marks` : "";
   document.getElementById("questionContent").innerHTML = `<h2>${q.title}</h2>${q.body}`;
 
   const flagBtn = document.getElementById("flagBtn");
@@ -81,9 +152,7 @@ function loadQuestion(index) {
 
 function changeQuestion(step) {
   const next = currentIdx + step;
-  if (next >= 0 && next < QUESTIONS.length) {
-    loadQuestion(next);
-  }
+  if (next >= 0 && next < QUESTIONS.length) loadQuestion(next);
 }
 
 function renderPills() {
@@ -126,16 +195,18 @@ function resetStarterCode() {
   }
 }
 
-function clearAllSession() {
-  if (confirm("Clear all student answers and reset timer for a new student?")) {
-    localStorage.removeItem(KEY_ANSWERS);
-    localStorage.removeItem(KEY_FLAGGED);
-    localStorage.removeItem(KEY_STUDENT);
+function clearAllForNewStudent() {
+  if (confirm("Clear all saved answers on this screen and start fresh?")) {
+    const prefix = EXAM_CONFIG.storageKeyPrefix || "java_test";
+    localStorage.removeItem(`${prefix}_answers`);
+    localStorage.removeItem(`${prefix}_flagged`);
+    localStorage.removeItem(`${prefix}_time`);
+    document.getElementById("studentName").value = "";
+    document.getElementById("studentPin").value = "";
     answers = {};
     flagged = {};
-    secondsLeft = EXAM_CONFIG.durationMinutes * 60;
+    secondsLeft = (EXAM_CONFIG.durationMinutes || 45) * 60;
     updateTimerDisplay();
-    document.getElementById("studentName").value = "";
     loadQuestion(0);
   }
 }
@@ -174,164 +245,246 @@ function updateTimerDisplay() {
     `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
-function startTimer() {
-  setInterval(() => {
-    if (secondsLeft > 0) {
-      secondsLeft--;
-      updateTimerDisplay();
-    }
-  }, 1000);
-}
-
 function toggleTimer() {
   timerVisible = !timerVisible;
   document.getElementById("timerDisplay").style.visibility = timerVisible ? "visible" : "hidden";
   document.getElementById("timerToggleBtn").textContent = timerVisible ? "Hide" : "Show";
 }
 
-function saveState() {
-  localStorage.setItem(KEY_ANSWERS, JSON.stringify(answers));
-  localStorage.setItem(KEY_FLAGGED, JSON.stringify(flagged));
-  localStorage.setItem(KEY_STUDENT, document.getElementById("studentName").value);
+function getSheetUrl() {
+  return EXAM_CONFIG.googleSheetWebAppUrl || (typeof GLOBAL_GOOGLE_SHEET_URL !== "undefined" ? GLOBAL_GOOGLE_SHEET_URL : "");
+}
+
+// =========================================================================
+// LOCAL BROWSER AUTO-SAVE
+// =========================================================================
+function saveState(silent = false) {
+  const prefix = EXAM_CONFIG.storageKeyPrefix || "java_test";
+  localStorage.setItem(`${prefix}_answers`, JSON.stringify(answers));
+  localStorage.setItem(`${prefix}_flagged`, JSON.stringify(flagged));
+  localStorage.setItem(`${prefix}_time`, String(secondsLeft));
+  localStorage.setItem("java_global_student", document.getElementById("studentName").value);
+  localStorage.setItem("java_global_pin", document.getElementById("studentPin").value);
+
+  if (!silent) {
+    const statusEl = document.getElementById("saveStatus");
+    if (statusEl) {
+      statusEl.textContent = "✓ Local Saved";
+      setTimeout(() => { statusEl.textContent = "✓ Auto-saved"; }, 1200);
+    }
+  }
 }
 
 function loadState() {
   try {
-    const savedAns = localStorage.getItem(KEY_ANSWERS);
-    const savedFlag = localStorage.getItem(KEY_FLAGGED);
-    const savedName = localStorage.getItem(KEY_STUDENT);
+    const prefix = EXAM_CONFIG.storageKeyPrefix || "java_test";
+    const savedAns = localStorage.getItem(`${prefix}_answers`);
+    const savedFlag = localStorage.getItem(`${prefix}_flagged`);
+    const savedTime = localStorage.getItem(`${prefix}_time`);
+    const savedName = localStorage.getItem("java_global_student");
+    const savedPin = localStorage.getItem("java_global_pin");
     if (savedAns) answers = JSON.parse(savedAns);
     if (savedFlag) flagged = JSON.parse(savedFlag);
+    if (savedTime !== null && !isNaN(Number(savedTime))) secondsLeft = Number(savedTime);
     if (savedName) document.getElementById("studentName").value = savedName;
+    if (savedPin) document.getElementById("studentPin").value = savedPin;
   } catch (e) {}
 }
 
-function calculateResults() {
-  let mcqEarned = 0;
-  let mcqTotal = 0;
-  let mcqCorrectCount = 0;
-  let mcqCount = 0;
-  let codeTotal = 0;
-  let plainSummary = "";
+// =========================================================================
+// CLOUD SAVE & RESUME (SUPPORTS STUDENT PIN OR MASTER TEACHER PIN OVERRIDE)
+// =========================================================================
+async function saveProgressToCloud() {
+  const name = document.getElementById("studentName").value.trim();
+  const pin = document.getElementById("studentPin").value.trim();
+  const sheetUrl = getSheetUrl();
 
-  QUESTIONS.forEach((q) => {
-    const qMarks = q.marks || 1;
-    const ans = answers[q.id] || "(No Answer)";
-    if (q.type === "mcq") {
-      mcqCount++;
-      mcqTotal += qMarks;
-      const isCorrect = ans && q.correctAnswer && ans.toUpperCase() === q.correctAnswer.toUpperCase();
-      if (isCorrect) {
-        mcqEarned += qMarks;
-        mcqCorrectCount++;
-      }
-      plainSummary += `Q${q.id} [MCQ]: ${ans} (${isCorrect ? "Correct" : "Wrong - Ans: " + q.correctAnswer})\n`;
-    } else {
-      codeTotal += qMarks;
-      plainSummary += `\n--- Q${q.id}: ${q.title} ---\n${ans}\n`;
-    }
-  });
-
-  return {
-    mcqEarned,
-    mcqTotal,
-    mcqCorrectCount,
-    mcqCount,
-    codeTotal,
-    grandTotal: mcqTotal + codeTotal,
-    plainSummary
-  };
-}
-
-// Send directly to Google Sheet if URL is configured, then open PDF download
-async function exportSubmission() {
-  const nameInput = document.getElementById("studentName").value.trim();
-  if (!nameInput) {
-    alert("Please enter your Student Name at the top before finishing!");
-    document.getElementById("studentName").focus();
+  if (!name || !pin) {
+    alert("Please enter both Student Name and a PIN in the top bar before saving to the cloud.");
+    return;
+  }
+  if (!sheetUrl) {
+    alert("Google Sheet Web App URL is not configured in tests-catalog.js.");
     return;
   }
 
-  const results = calculateResults();
-  const sheetUrl = (EXAM_CONFIG.googleSheetWebAppUrl || "").trim();
+  const saveBtn = document.getElementById("cloudSaveBtn");
+  saveBtn.disabled = true;
+  saveBtn.textContent = "Saving...";
 
-  if (sheetUrl !== "") {
-    const submitBtn = document.querySelector(".btn-submit");
-    const originalText = submitBtn.textContent;
-    submitBtn.textContent = "Sending to Teacher...";
+  const payload = {
+    action: "save_progress",
+    studentName: name,
+    pin: pin,
+    testId: EXAM_CONFIG.storageKeyPrefix || currentTestFile,
+    testFile: currentTestFile,
+    examTitle: EXAM_CONFIG.title,
+    secondsLeft: secondsLeft,
+    currentIdx: currentIdx,
+    answers: answers,
+    flagged: flagged
+  };
+
+  try {
+    const response = await fetch(sheetUrl, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(payload)
+    });
+    const result = await response.json();
+    if (result.status === "saved") {
+      const statusEl = document.getElementById("saveStatus");
+      if (statusEl) {
+        statusEl.textContent = result.teacherOverride ? "☁ Saved (Teacher Override)" : "☁ Cloud Saved!";
+      }
+      if (result.teacherOverride) {
+        alert(`Teacher Override: Updated ${name}'s cloud draft without overwriting their student PIN!`);
+      } else {
+        alert(`Progress saved to the cloud for ${name}! You can resume anytime on any device using your exact Name and PIN.`);
+      }
+    } else {
+      alert("Could not save to cloud: " + (result.message || "Unknown error"));
+    }
+  } catch (err) {
+    alert("Could not reach the cloud (check your internet connection). Your work is still safely auto-saved in this browser.");
+  } finally {
+    saveBtn.disabled = false;
+    saveBtn.textContent = "☁ Save Cloud";
+  }
+}
+
+async function resumeProgressFromCloud() {
+  const name = document.getElementById("studentName").value.trim();
+  const pin = document.getElementById("studentPin").value.trim();
+  const sheetUrl = getSheetUrl();
+
+  if (!name || !pin) {
+    alert("Enter Student Name and PIN (or your Master Teacher PIN) in the top bar first, then click Resume.");
+    return;
+  }
+  if (!sheetUrl) {
+    alert("Google Sheet Web App URL is not configured in tests-catalog.js.");
+    return;
+  }
+
+  const resumeBtn = document.getElementById("cloudResumeBtn");
+  resumeBtn.disabled = true;
+  resumeBtn.textContent = "Loading...";
+
+  const queryUrl = `${sheetUrl}?action=load_progress&studentName=${encodeURIComponent(name)}&pin=${encodeURIComponent(pin)}&testId=${encodeURIComponent(EXAM_CONFIG.storageKeyPrefix || currentTestFile)}`;
+
+  try {
+    const response = await fetch(queryUrl);
+    const result = await response.json();
+
+    if (result.status === "found" && result.data) {
+      pendingResumeData = result.data;
+      const selector = document.getElementById("testSelector");
+      if (result.data.testFile && AVAILABLE_TESTS.some(t => t.file === result.data.testFile)) {
+        selector.value = result.data.testFile;
+        switchTestSet(result.data.testFile);
+      } else {
+        setupLoadedExam();
+      }
+
+      if (result.teacherOverride) {
+        alert(`Teacher Override Active: Loaded ${result.data.studentName}'s saved draft (Student PIN: ${result.studentPin || "N/A"}).`);
+      } else {
+        alert(`Welcome back, ${name}! Your saved answers and timer have been restored.`);
+      }
+    } else {
+      alert(result.message || "No saved cloud progress found for that Name and PIN on this test.");
+    }
+  } catch (err) {
+    alert("Could not connect to the cloud to load progress. Check your internet connection and verify your Google Apps Script was re-deployed.");
+  } finally {
+    resumeBtn.disabled = false;
+    resumeBtn.textContent = "☁ Resume";
+  }
+}
+
+// =========================================================================
+// FINAL SUBMISSION (GOOGLE SHEET + PDF EXPORT)
+// =========================================================================
+async function exportSubmission() {
+  const name = document.getElementById("studentName").value.trim() || "Unnamed Student";
+  const date = new Date().toLocaleString();
+  const submitBtn = document.getElementById("submitBtn");
+
+  let mcqEarned = 0;
+  let mcqTotal = 0;
+  let mcqCorrectCount = 0;
+  let mcqQuestionCount = 0;
+  let plainTextSummary = "";
+
+  QUESTIONS.forEach((q) => {
+    const ans = answers[q.id] || "(No Answer)";
+    plainTextSummary += `--- ${q.title} ---\n${ans}\n\n`;
+    if (q.type === "mcq") {
+      mcqQuestionCount++;
+      const m = q.marks || 1;
+      mcqTotal += m;
+      if (ans === q.correctAnswer) {
+        mcqEarned += m;
+        mcqCorrectCount++;
+      }
+    }
+  });
+
+  const sheetUrl = getSheetUrl();
+  if (sheetUrl) {
     submitBtn.disabled = true;
-
+    submitBtn.textContent = "Submitting...";
     try {
       await fetch(sheetUrl, {
         method: "POST",
-        mode: "no-cors",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
         body: JSON.stringify({
-          timestamp: new Date().toLocaleString(),
+          action: "submit_final",
+          timestamp: date,
           examTitle: EXAM_CONFIG.title,
-          studentName: nameInput,
-          mcqScore: `${results.mcqEarned} / ${results.mcqTotal}`,
-          mcqCorrect: `${results.mcqCorrectCount} of ${results.mcqCount}`,
-          fullSubmission: results.plainSummary
+          studentName: name,
+          mcqScore: mcqQuestionCount > 0 ? `${mcqEarned} / ${mcqTotal}` : "N/A (FRQ Only)",
+          mcqCorrect: mcqQuestionCount > 0 ? `${mcqCorrectCount} / ${mcqQuestionCount}` : "N/A",
+          fullSubmission: plainTextSummary
         })
       });
-      alert("✅ Your answers and MCQ score have been sent to your teacher's Google Sheet!\n\nNext, click OK to save your backup PDF copy.");
     } catch (err) {
-      alert("⚠️ Could not reach Google Sheets (you may be offline). Saving your PDF copy instead so you can send it manually.");
+      console.warn("Offline or network error submitting to Google Sheet; proceeding to PDF.");
     } finally {
-      submitBtn.textContent = originalText;
       submitBtn.disabled = false;
+      submitBtn.textContent = "Finish & Submit";
     }
   }
 
-  buildAndPrintReport(nameInput, results);
-}
-
-function buildAndPrintReport(name, results) {
-  const date = new Date().toLocaleDateString();
   let html = `
-    <h1 style="margin-bottom:4px; color:#0f2544;">${escapeHtml(EXAM_CONFIG.title)} — Submission</h1>
-    <p style="margin-bottom:14px; color:#374151;"><strong>Student Name:</strong> ${escapeHtml(name)} &nbsp;&nbsp;|&nbsp;&nbsp; <strong>Date:</strong> ${date}</p>
-    
-    <div style="background:#f8fafc; border:1.5px solid #cbd5e1; border-radius:8px; padding:14px 18px; margin-bottom:20px; display:flex; justify-content:space-between; page-break-inside:avoid;">
-      <div>
-        <div style="font-size:12px; text-transform:uppercase; color:#64748b; font-weight:700;">Auto-Graded MCQ Score</div>
-        <div style="font-size:20px; font-weight:700; color:#0f2544; margin-top:2px;">${results.mcqEarned} / ${results.mcqTotal} Marks <span style="font-size:13px; font-weight:400; color:#475569;">(${results.mcqCorrectCount} of ${results.mcqCount} correct)</span></div>
-      </div>
-      <div>
-        <div style="font-size:12px; text-transform:uppercase; color:#64748b; font-weight:700;">Coding Section (Manual)</div>
-        <div style="font-size:20px; font-weight:700; color:#475569; margin-top:2px;">_____ / ${results.codeTotal} Marks</div>
-      </div>
-      <div>
-        <div style="font-size:12px; text-transform:uppercase; color:#64748b; font-weight:700;">Final Total Score</div>
-        <div style="font-size:20px; font-weight:700; color:#0f2544; margin-top:2px;">_____ / ${results.grandTotal} Marks</div>
-      </div>
-    </div>
-    <hr style="margin-bottom:20px;">
+    <h1 style="margin-bottom:4px;">${escapeHtml(EXAM_CONFIG.title)} — Submission</h1>
+    <p style="margin-bottom:14px; color:#374151;"><strong>Student Name:</strong> ${escapeHtml(name)} &nbsp;&nbsp;|&nbsp;&nbsp; <strong>Date:</strong> ${escapeHtml(date)}</p>
   `;
+
+  if (mcqQuestionCount > 0) {
+    html += `
+      <div style="background:#eff6ff; border:1px solid #93c5fd; padding:12px 16px; border-radius:6px; margin-bottom:20px;">
+        <strong>Auto-Graded MCQ Score:</strong> ${mcqEarned} / ${mcqTotal} Marks (${mcqCorrectCount} of ${mcqQuestionCount} correct)
+        &nbsp;&nbsp;|&nbsp;&nbsp; <strong>Coding Score:</strong> ______ &nbsp;&nbsp;|&nbsp;&nbsp; <strong>Total:</strong> ______
+      </div>
+    `;
+  }
 
   QUESTIONS.forEach((q) => {
     const ans = answers[q.id] || "(No Answer Provided)";
-    const qMarks = q.marks || 1;
-    html += `<div style="margin-bottom:24px; page-break-inside:avoid;">
-      <h3 style="margin-bottom:6px; color:#111827;">${q.title} <span style="font-size:13px; font-weight:400; color:#6b7280;">[${qMarks} Mark${qMarks > 1 ? "s" : ""}]</span></h3>`;
+    html += `<div style="margin-bottom:22px; page-break-inside:avoid;">
+      <h3 style="margin-bottom:6px;">${escapeHtml(q.title)}</h3>`;
 
     if (q.type === "mcq") {
       const letters = ["A", "B", "C", "D"];
       const idx = letters.indexOf(ans);
       const selectedText = idx >= 0 ? `${ans}) ${q.options[idx]}` : ans;
-      const isCorrect = q.correctAnswer && ans.toUpperCase() === q.correctAnswer.toUpperCase();
-      const statusBadge = isCorrect
-        ? `<span style="background:#dcfce7; color:#166534; padding:2px 8px; border-radius:4px; font-weight:700; font-size:12px;">✓ CORRECT (+${qMarks})</span>`
-        : `<span style="background:#fee2e2; color:#991b1b; padding:2px 8px; border-radius:4px; font-weight:700; font-size:12px;">✗ INCORRECT (0/${qMarks})</span>`;
-
-      const correctIdx = q.correctAnswer ? letters.indexOf(q.correctAnswer.toUpperCase()) : -1;
-      const correctText = correctIdx >= 0 ? `${q.correctAnswer.toUpperCase()}) ${q.options[correctIdx]}` : "";
-
-      html += `<div style="background:#f9fafb; border:1px solid #e5e7eb; padding:10px 14px; border-radius:6px;">
-        <p style="margin-bottom:4px;"><strong>Selected Answer:</strong> ${escapeHtml(selectedText)} &nbsp; ${statusBadge}</p>
-        ${!isCorrect && correctText ? `<p style="font-size:13px; color:#374151;"><strong>Correct Answer:</strong> ${escapeHtml(correctText)}</p>` : ""}
-      </div>`;
+      const isRight = ans === q.correctAnswer;
+      const badge = isRight
+        ? `<span style="color:#059669; font-weight:bold;">✓ CORRECT</span>`
+        : `<span style="color:#dc2626; font-weight:bold;">✗ INCORRECT (Correct: ${q.correctAnswer})</span>`;
+      html += `<p style="background:#f3f4f6; padding:10px; border-radius:4px;"><strong>Selected:</strong> ${escapeHtml(selectedText)} &nbsp; ${badge}</p>`;
     } else {
       html += `<pre style="background:#f8fafc; border:1px solid #cbd5e1; padding:12px; border-radius:6px; font-family:Consolas, monospace; font-size:12.5px; white-space:pre-wrap;">${escapeHtml(ans)}</pre>`;
     }
@@ -343,7 +496,10 @@ function buildAndPrintReport(name, results) {
 }
 
 function escapeHtml(str) {
-  return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
 }
 
-init();
+initApp();
