@@ -12,11 +12,33 @@ let pendingResumeData = null;
 const editor = document.getElementById("codeEditor");
 const lineNumbers = document.getElementById("lineNumbers");
 
+// Fallback catalog in case tests-catalog.js was not uploaded yet
+const FALLBACK_TESTS = [
+  {
+    id: "apcsa_frqs",
+    label: "AP CSA — ArrayList & Object Pairing FRQs (10 Questions)",
+    file: "questions_apcsa_frqs.js"
+  },
+  {
+    id: "grade7_basics",
+    label: "Grade 7 — Class Design, Types & Methods (6 Questions)",
+    file: "questions_grade7.js"
+  }
+];
+
+function getTestCatalog() {
+  if (typeof AVAILABLE_TESTS !== "undefined" && Array.isArray(AVAILABLE_TESTS) && AVAILABLE_TESTS.length > 0) {
+    return AVAILABLE_TESTS;
+  }
+  return FALLBACK_TESTS;
+}
+
 function initApp() {
+  const catalog = getTestCatalog();
   const selector = document.getElementById("testSelector");
   selector.innerHTML = "";
 
-  AVAILABLE_TESTS.forEach((test) => {
+  catalog.forEach((test) => {
     const opt = document.createElement("option");
     opt.value = test.file;
     opt.textContent = test.label;
@@ -25,15 +47,15 @@ function initApp() {
 
   const urlParams = new URLSearchParams(window.location.search);
   const requestedTest = urlParams.get("test");
-  const initialFile = AVAILABLE_TESTS.some(t => t.file === requestedTest)
+  const initialFile = catalog.some(t => t.file === requestedTest)
     ? requestedTest
-    : AVAILABLE_TESTS[0].file;
+    : catalog[0].file;
 
   selector.value = initialFile;
-  switchTestSet(initialFile);
+  switchTestSet(initialFile, true);
 }
 
-function switchTestSet(scriptFile) {
+function switchTestSet(scriptFile, allowLegacyFallback = false) {
   currentTestFile = scriptFile;
 
   const oldScript = document.getElementById("dynamicQuestionScript");
@@ -46,14 +68,26 @@ function switchTestSet(scriptFile) {
   script.id = "dynamicQuestionScript";
   script.src = scriptFile;
   script.onload = () => {
-    EXAM_CONFIG = window.EXAM_CONFIG;
+    if (!window.QUESTIONS || !Array.isArray(window.QUESTIONS)) {
+      document.getElementById("questionContent").innerHTML =
+        `<h2 style="color:#b91c1c;">Syntax or Format Error in ${escapeHtml(scriptFile)}</h2>
+         <p>The file <strong>${escapeHtml(scriptFile)}</strong> loaded, but <code>window.QUESTIONS</code> was not found.</p>`;
+      return;
+    }
+    EXAM_CONFIG = window.EXAM_CONFIG || { title: "Java Practice", durationMinutes: 45 };
     QUESTIONS = window.QUESTIONS;
     setupLoadedExam();
   };
   script.onerror = () => {
+    // If initial default file isn't found, try legacy questions.js automatically
+    if (allowLegacyFallback && scriptFile !== "questions.js") {
+      switchTestSet("questions.js", false);
+      return;
+    }
     document.getElementById("questionContent").innerHTML =
-      `<h2 style="color:#b91c1c;">Could not load ${scriptFile}</h2>
-       <p>Make sure <strong>${scriptFile}</strong> is uploaded in the exact same folder as <code>index.html</code>.</p>`;
+      `<h2 style="color:#b91c1c;">Question File Not Found: ${escapeHtml(scriptFile)}</h2>
+       <p>Make sure <strong>${escapeHtml(scriptFile)}</strong> (and <strong>tests-catalog.js</strong>) are uploaded in the exact same GitHub folder as <code>index.html</code>.</p>
+       <p style="font-size:13px; color:#4b5563;">Tip: File names on GitHub Pages are case-sensitive.</p>`;
   };
   document.body.appendChild(script);
 }
@@ -252,7 +286,8 @@ function toggleTimer() {
 }
 
 function getSheetUrl() {
-  return EXAM_CONFIG.googleSheetWebAppUrl || (typeof GLOBAL_GOOGLE_SHEET_URL !== "undefined" ? GLOBAL_GOOGLE_SHEET_URL : "");
+  return EXAM_CONFIG.googleSheetWebAppUrl
+    || (typeof GLOBAL_GOOGLE_SHEET_URL !== "undefined" ? GLOBAL_GOOGLE_SHEET_URL : "https://script.google.com/macros/s/AKfycbxG-jULp4DHSwdXGwrbuBR8XAvpzBkqIGXI2ZymjzsUYmTijS72CHNO6fP8o87Hj_f85w/exec");
 }
 
 // =========================================================================
@@ -304,7 +339,7 @@ async function saveProgressToCloud() {
     return;
   }
   if (!sheetUrl) {
-    alert("Google Sheet Web App URL is not configured in tests-catalog.js.");
+    alert("Google Sheet Web App URL is not configured.");
     return;
   }
 
@@ -363,7 +398,7 @@ async function resumeProgressFromCloud() {
     return;
   }
   if (!sheetUrl) {
-    alert("Google Sheet Web App URL is not configured in tests-catalog.js.");
+    alert("Google Sheet Web App URL is not configured.");
     return;
   }
 
@@ -379,8 +414,9 @@ async function resumeProgressFromCloud() {
 
     if (result.status === "found" && result.data) {
       pendingResumeData = result.data;
+      const catalog = getTestCatalog();
       const selector = document.getElementById("testSelector");
-      if (result.data.testFile && AVAILABLE_TESTS.some(t => t.file === result.data.testFile)) {
+      if (result.data.testFile && catalog.some(t => t.file === result.data.testFile)) {
         selector.value = result.data.testFile;
         switchTestSet(result.data.testFile);
       } else {
